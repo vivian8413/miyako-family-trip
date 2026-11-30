@@ -14,3 +14,4 @@ create index travel_wall_photos_trip_created_idx on public.travel_wall_photos(tr
 alter table public.travel_wall_photos enable row level security;
 revoke all on public.travel_wall_photos from public,anon,authenticated;
 grant select,insert,update,delete on public.travel_wall_photos to service_role;
+grant execute on function public.travel_read(uuid) to service_role;
