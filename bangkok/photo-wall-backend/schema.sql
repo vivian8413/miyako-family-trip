@@ -15,3 +15,13 @@ alter table public.travel_wall_photos enable row level security;
 revoke all on public.travel_wall_photos from public,anon,authenticated;
 grant select,insert,update,delete on public.travel_wall_photos to service_role;
 grant execute on function public.travel_read(uuid) to service_role;
+
+alter table public.travel_wall_photos add column caption text not null default '' check (char_length(caption)<=42);
+create table public.travel_wall_likes (
+ photo_id uuid not null references public.travel_wall_photos(id) on delete cascade,
+ owner_hash text not null check (owner_hash ~ '^[0-9a-f]{64}$'),
+ primary key(photo_id,owner_hash)
+);
+alter table public.travel_wall_likes enable row level security;
+revoke all on public.travel_wall_likes from public,anon,authenticated;
+grant select,insert,delete on public.travel_wall_likes to service_role;
