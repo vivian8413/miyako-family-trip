@@ -1483,7 +1483,7 @@ document.addEventListener('change',async event=>{
   const received=demoMode?simulated.payee:!!rec?.payee_confirmed_at;
   const done=paid&&received;
   if(history)return '';
-  const label=done?'✓ 已結清':paid?'待收款人確認':'';
+  const label=done?'✓ 已完成':paid?'已付款・待收款確認':'未付款';
   const dropdown=()=>{
    if(!demoMode&&(!paidAvailable||mySlot!==from+1))return '';
    return '<select class="field" aria-label="付款狀態" style="font-size:12px;max-width:136px;min-width:112px;padding:7px 5px;margin:0" '+(demoMode?'data-demo-settlement="1"':'data-payment-settlement="1"')+' data-settlement-from="'+from+'" data-settlement-to="'+to+'" data-settlement-cents="'+cents+'" data-settlement-role="payer"><option value="pending"'+(!paid?' selected':'')+'>'+(demoMode?'模擬：':'')+'未付款</option><option value="confirmed"'+(paid?' selected':'')+'>'+(demoMode?'模擬：':'')+'已付款</option></select>';
@@ -1495,7 +1495,7 @@ document.addEventListener('change',async event=>{
   const viewingOwnList=Number(sessionStorage.getItem('miyako_settlement_person'))===mySlot;
   const control=!viewingOwnList?'':demoMode?dropdown()+receiptCheck():mySlot===from+1?dropdown():receiptCheck();
   const strike=done?'text-decoration:line-through;text-decoration-color:#9aa6a1;':'';
-  return '<div style="padding:10px 0;border-bottom:1px solid rgba(128,128,128,.16)"><div style="display:flex;align-items:center;justify-content:space-between;gap:8px;flex-wrap:wrap"><div style="min-width:130px;flex:1"><div style="'+strike+'">'+expenseNickname(from)+' → '+expenseNickname(to)+'</div><b style="white-space:nowrap;'+strike+'">'+moneyTwd(amount)+'</b><div class="muted" style="font-size:11px;'+(done?'color:#27815b;':'')+'">'+label+'</div></div><div style="display:flex;gap:5px;flex-wrap:wrap;justify-content:flex-end">'+control+'</div></div></div>';
+  return '<div style="padding:10px 0;border-bottom:1px solid rgba(128,128,128,.16)"><div style="display:flex;align-items:center;justify-content:space-between;gap:8px;flex-wrap:wrap"><div style="min-width:130px;flex:1"><div style="'+strike+'">'+expenseNickname(from)+' → '+expenseNickname(to)+'</div><b style="white-space:nowrap;'+strike+'">'+moneyTwd(amount)+'</b></div><div style="display:flex;flex-direction:column;align-items:flex-end;gap:5px"><span style="font-size:12px;font-weight:600;color:'+(done?'#27815b':paid?'#98651c':'#788781')+'">'+label+'</span><div style="display:flex;gap:5px;flex-wrap:wrap;justify-content:flex-end">'+control+'</div></div></div></div>';
  }
  function settlementSummary(){
   const net=Array(9).fill(0),direct=Array.from({length:9},()=>Array(9).fill(0));
@@ -1513,7 +1513,7 @@ document.addEventListener('change',async event=>{
   const unknown=prior.filter(x=>x.ledger_key!=='v1-4-d1ba7a1b'||!accepted.has([x.payer_slot,x.payee_slot,x.amount_cents].join(':')));
   if(!paidAvailable||unknown.length)return '<h3>💸 家人代墊結算</h3><p class="muted">⚠️ 付款紀錄未完整讀取或有尚未核對的其他歷史付款，暫停新轉帳以避免重複付款。</p>';
   for(const x of prior){const n=Number(x.amount_cents);cents[x.payer_slot-1]+=n;cents[x.payee_slot-1]-=n;}
-  const history='<details class="card"><summary>歷史付款紀錄（'+prior.length+' 筆，已納入互抵）</summary>'+prior.map(x=>'<p>'+expenseNickname(x.payer_slot-1)+' → '+expenseNickname(x.payee_slot-1)+'：NT$'+(Number(x.amount_cents)/100).toLocaleString('zh-TW',{maximumFractionDigits:2})+' · '+(x.payee_confirmed_at?'雙方已確認':'已付款，待確認收款')+(!x.payee_confirmed_at&&mySlot===x.payee_slot?'<label style="display:block"><input type="checkbox" data-payment-settlement="1" data-settlement-from="'+(x.payer_slot-1)+'" data-settlement-to="'+(x.payee_slot-1)+'" data-settlement-cents="'+Number(x.amount_cents)+'" data-settlement-role="payee" data-settlement-ledger="'+safe(x.ledger_key)+'"> 確認已收款</label>':'')+'</p>').join('')+'</details>';
+  const history='<details class="card"><summary>歷史付款紀錄（'+prior.length+' 筆，已納入互抵）</summary>'+prior.map(x=>'<p>'+expenseNickname(x.payer_slot-1)+' → '+expenseNickname(x.payee_slot-1)+'：NT$'+(Number(x.amount_cents)/100).toLocaleString('zh-TW',{maximumFractionDigits:2})+' · '+(x.payee_confirmed_at?'✓ 已完成':'已付款，待確認收款')+(!x.payee_confirmed_at&&mySlot===x.payee_slot?'<label style="display:block"><input type="checkbox" data-payment-settlement="1" data-settlement-from="'+(x.payer_slot-1)+'" data-settlement-to="'+(x.payee_slot-1)+'" data-settlement-cents="'+Number(x.amount_cents)+'" data-settlement-role="payee" data-settlement-ledger="'+safe(x.ledger_key)+'"> 確認已收款</label>':'')+'</p>').join('')+'</details>';
   const transfers=[],byPayer=Array.from({length:9},()=>[]);
   const pair=direct.map(row=>row.map(n=>Math.round(n*100)));
   for(const x of prior)pair[x.payer_slot-1][x.payee_slot-1]-=Number(x.amount_cents);
