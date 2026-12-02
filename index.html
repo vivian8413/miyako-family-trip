@@ -1471,7 +1471,7 @@ document.addEventListener('change',async event=>{
  const settlementLedgerKey=()=>{
   const data=rows.map(x=>[x.id,x.amount,x.currency,x.rate,x.exchange_rate,x.payer,membersOf(x).sort((a,b)=>a-b).join(',')].join('|')).sort().join(';');
   let h=2166136261;for(let i=0;i<data.length;i++)h=Math.imul(h^data.charCodeAt(i),16777619);
-  return 'net-v2-'+rows.length+'-'+(h>>>0).toString(16);
+  return 'pair-v3-'+rows.length+'-'+(h>>>0).toString(16);
  };
  let demoMode=false;
  const demoChecks=new Map();
@@ -1515,16 +1515,17 @@ document.addEventListener('change',async event=>{
   for(const x of prior){const n=Number(x.amount_cents);cents[x.payer_slot-1]+=n;cents[x.payee_slot-1]-=n;}
   const history='<details class="card"><summary>歷史付款紀錄（'+prior.length+' 筆，已納入互抵）</summary>'+prior.map(x=>'<p>'+expenseNickname(x.payer_slot-1)+' → '+expenseNickname(x.payee_slot-1)+'：NT$'+(Number(x.amount_cents)/100).toLocaleString('zh-TW',{maximumFractionDigits:2})+' · '+(x.payee_confirmed_at?'雙方已確認':'已付款，待確認收款')+(!x.payee_confirmed_at&&mySlot===x.payee_slot?'<label style="display:block"><input type="checkbox" data-payment-settlement="1" data-settlement-from="'+(x.payer_slot-1)+'" data-settlement-to="'+(x.payee_slot-1)+'" data-settlement-cents="'+Number(x.amount_cents)+'" data-settlement-role="payee" data-settlement-ledger="'+safe(x.ledger_key)+'"> 確認已收款</label>':'')+'</p>').join('')+'</details>';
   const transfers=[],byPayer=Array.from({length:9},()=>[]);
-  const debt=cents.map((n,i)=>({i,n:-n})).filter(x=>x.n>0).sort((a,b)=>b.n-a.n||a.i-b.i);
-  const credit=cents.map((n,i)=>({i,n})).filter(x=>x.n>0).sort((a,b)=>b.n-a.n||a.i-b.i);
-  let di=0,ci=0;
-  while(di<debt.length&&ci<credit.length){
-   const d=debt[di],c=credit[ci],amount=Math.min(d.n,c.n);
-   transfers.push('家人 '+(d.i+1)+' → 家人 '+(c.i+1)+'：'+moneyTwd(amount/100));
-   byPayer[d.i].push({to:c.i,amount:amount/100});
-   d.n-=amount;c.n-=amount;if(!d.n)di++;if(!c.n)ci++;
+  const pair=direct.map(row=>row.map(n=>Math.round(n*100)));
+  for(const x of prior)pair[x.payer_slot-1][x.payee_slot-1]-=Number(x.amount_cents);
+  cents.fill(0);
+  for(let a=0;a<9;a++)for(let b=a+1;b<9;b++){
+   const n=pair[a][b]-pair[b][a];if(!n)continue;
+   const from=n>0?a:b,to=n>0?b:a,amount=Math.abs(n);
+   cents[from]-=amount;cents[to]+=amount;
+   transfers.push(expenseNickname(from)+' → '+expenseNickname(to)+'：'+moneyTwd(amount/100));
+   byPayer[from].push({to,amount:amount/100});
   }
-  return '<h3>💸 家人代墊結算（'+viewCurrency+'）</h3><p class="muted">每人應收／應付已扣除核對過的歷史付款；公積金支出不會重複計入。JPY 為依顯示匯率折算的參考值。</p>'+cents.map((n,i)=>'<div class="row"><span>家人 '+(i+1)+'</span><b>'+(n>=0?'應收 ':'應付 ')+moneyTwd(Math.abs(n)/100)+'</b></div>').join('')+history+'<h4>👤 我的個人收付款明細</h4>'+'<div style="margin:10px 0"><button type="button" class="btn secondary" id="settlement-demo-toggle">'+(demoMode?'退出模擬測試':'🧪 模擬雙方付款確認（不寫入雲端）')+'</button>'+(demoMode?'<p class="muted">🧪 模擬模式：所有確認只在此畫面暫存，重新開啟即消失，不會改變正式帳本。請依序按模擬付款、模擬收款，觀察刪除線與已結清。</p>':'')+'</div>'+(paidAvailable?'':'<p class="muted">⚠️ 雙方付款確認尚未啟用；需先安裝 Supabase 付款確認資料表。'+safe(paidIssue)+'</p>')+'<p class="muted">選擇家人暱稱，即可查看自己要付給誰，以及誰需要付錢給自己。全員代墊互抵後，只列出最終淨額轉帳；收款人可能不是原始代墊者。</p><label class="label" for="settlement-person-select">查看哪位家人的付款清單</label><select class="field" id="settlement-person-select"><option value="">請選擇家人</option>'+Array.from({length:9},(_,i)=>'<option value="'+(i+1)+'"'+(Number(sessionStorage.getItem('miyako_settlement_person'))===i+1?' selected':'')+'>'+expenseNickname(i)+'</option>').join('')+'</select><div id="settlement-person-result">'+(()=>{const selected=Number(sessionStorage.getItem('miyako_settlement_person'));if(!Number.isInteger(selected)||selected<1||selected>9)return '<p class="muted">選好家人後，這裡會列出應付款項。</p>';const entries=byPayer[selected-1];const incoming=byPayer.flatMap((list,from)=>list.filter(x=>x.to===selected-1).map(x=>({from,amount:x.amount})));const label=i=>expenseNickname(i);return '<h4>📤 我要付給誰？</h4><p><b>'+label(selected-1)+'｜應付 '+entries.length+' 筆，合計 '+moneyTwd(entries.reduce((n,x)=>n+x.amount,0))+'</b></p>'+(entries.length?entries.map(x=>paymentItem(selected-1,x.to,x.amount)).join('')||'<p class="muted">沒有待付款項。</p>':'<p class="muted">目前沒有需要付款給其他家人的代墊款。</p>')+'<h4>📥 誰需要付錢給我？</h4><p><b>'+label(selected-1)+'｜應收 '+incoming.length+' 筆，合計 '+moneyTwd(incoming.reduce((n,x)=>n+x.amount,0))+'</b></p>'+(incoming.length?incoming.map(x=>paymentItem(x.from,selected-1,x.amount)).join('')||'<p class="muted">沒有待收款項。</p>':'<p class="muted">目前沒有其他家人需要付給你的代墊款。</p>');})()+'</div><details><summary>查看全部家人的建議轉帳</summary><p class="muted">全員淨額互抵後的建議轉帳，原始費用仍依實際分攤成員計算。</p>'+(transfers.length?transfers.map(x=>'<p class="muted">'+safe(x)+'</p>').join(''):'<p class="muted">沒有需要結算的個人代墊。</p>')+'</details>';
+  return '<h3>💸 家人代墊結算（'+viewCurrency+'）</h3><p class="muted">每人應收／應付已扣除核對過的歷史付款；公積金支出不會重複計入。JPY 為依顯示匯率折算的參考值。</p>'+cents.map((n,i)=>'<div class="row"><span>家人 '+(i+1)+'</span><b>'+(n>=0?'應收 ':'應付 ')+moneyTwd(Math.abs(n)/100)+'</b></div>').join('')+history+'<h4>👤 我的個人收付款明細</h4>'+'<div style="margin:10px 0"><button type="button" class="btn secondary" id="settlement-demo-toggle">'+(demoMode?'退出模擬測試':'🧪 模擬雙方付款確認（不寫入雲端）')+'</button>'+(demoMode?'<p class="muted">🧪 模擬模式：所有確認只在此畫面暫存，重新開啟即消失，不會改變正式帳本。請依序按模擬付款、模擬收款，觀察刪除線與已結清。</p>':'')+'</div>'+(paidAvailable?'':'<p class="muted">⚠️ 雙方付款確認尚未啟用；需先安裝 Supabase 付款確認資料表。'+safe(paidIssue)+'</p>')+'<p class="muted">選擇家人暱稱，即可查看自己要付給誰，以及誰需要付錢給自己。每兩位家人之間的代墊互抵，扣除歷史付款後保留原本欠款對象。</p><label class="label" for="settlement-person-select">查看哪位家人的付款清單</label><select class="field" id="settlement-person-select"><option value="">請選擇家人</option>'+Array.from({length:9},(_,i)=>'<option value="'+(i+1)+'"'+(Number(sessionStorage.getItem('miyako_settlement_person'))===i+1?' selected':'')+'>'+expenseNickname(i)+'</option>').join('')+'</select><div id="settlement-person-result">'+(()=>{const selected=Number(sessionStorage.getItem('miyako_settlement_person'));if(!Number.isInteger(selected)||selected<1||selected>9)return '<p class="muted">選好家人後，這裡會列出應付款項。</p>';const entries=byPayer[selected-1];const incoming=byPayer.flatMap((list,from)=>list.filter(x=>x.to===selected-1).map(x=>({from,amount:x.amount})));const label=i=>expenseNickname(i);return '<h4>📤 我要付給誰？</h4><p><b>'+label(selected-1)+'｜應付 '+entries.length+' 筆，合計 '+moneyTwd(entries.reduce((n,x)=>n+x.amount,0))+'</b></p>'+(entries.length?entries.map(x=>paymentItem(selected-1,x.to,x.amount)).join('')||'<p class="muted">沒有待付款項。</p>':'<p class="muted">目前沒有需要付款給其他家人的代墊款。</p>')+'<h4>📥 誰需要付錢給我？</h4><p><b>'+label(selected-1)+'｜應收 '+incoming.length+' 筆，合計 '+moneyTwd(incoming.reduce((n,x)=>n+x.amount,0))+'</b></p>'+(incoming.length?incoming.map(x=>paymentItem(x.from,selected-1,x.amount)).join('')||'<p class="muted">沒有待收款項。</p>':'<p class="muted">目前沒有其他家人需要付給你的代墊款。</p>');})()+'</div><details><summary>查看全部家人的建議轉帳</summary><p class="muted">雙人互抵後的剩餘轉帳，原始費用仍依實際分攤成員計算。</p>'+(transfers.length?transfers.map(x=>'<p class="muted">'+safe(x)+'</p>').join(''):'<p class="muted">沒有需要結算的個人代墊。</p>')+'</details>';
  }
  function display(){
   const panel=el('cloud-expense-panel'),list=el('cloud-expense-list');if(!panel||!list)return;
