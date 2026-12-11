@@ -1048,14 +1048,14 @@ document.addEventListener('visibilitychange',()=>{if(document.hidden){clearTimeo
 window.addEventListener('pagehide',rememberTravelScreen);
 window.addEventListener('scroll',queueTravelScreen,{passive:true});el('travelTabs').addEventListener('scroll',queueTravelScreen,{passive:true});el('days').addEventListener('scroll',queueTravelScreen,{passive:true});
 async function startTravelApp(){
- const incoming=location.hash.slice(1),standalone=window.matchMedia('(display-mode: standalone)').matches||navigator.standalone===true,saved=readTravelScreen();
- // A different explicit invite/link always wins. A standalone launch can resume a known trip even if the installed start URL still lists old trips.
- const resume=travelResumeMatch(saved,incoming,standalone);
- if(resume&&standalone){el('home').hidden=false;el('trip').hidden=true;el('tripList').textContent='正在恢復上次的旅行畫面…';if(await restoreSavedTravel(resume))return;await home(false);let note=document.createElement('p');note.className='muted';note.textContent='暫時無法恢復上次畫面，可重新連線後再試。';el('tripList').prepend(note,btn('↻ 恢復上次畫面',()=>startTravelApp()));return}
-
+ const incoming=location.hash.slice(1),standalone=window.matchMedia('(display-mode: standalone)').matches||navigator.standalone===true;
+ // A fresh standalone document starts at My Trips. Resuming a still-running
+ // background document does not execute startup and keeps its live page.
+ // Do not clear trip links, approved access, expense drafts or other data.
+ if(standalone)clearTravelScreen();
  if(incoming.startsWith('access=')){const [id,secret]=incoming.slice(7).split('.');try{let r=await restoreInviteAccess(id,secret);history.replaceState(null,'',location.pathname+location.search+'#invite='+id);if(!standalone)return openTrip(r.token);return home()}catch(e){alert(e.message);history.replaceState(null,'',location.pathname+location.search);return home()}}
- if(incoming.startsWith('invite=')){let id=incoming.slice(7);if(!validTravelId(id)){alert('邀請連結無效');return home()}try{let r=await syncInvite(id);if(r.status==='approved'&&(!standalone||resume))return openTrip(r.token,resume);await home();if(r.status==='unregistered')showInviteRequest(id);else if(r.status==='missing')alert('邀請連結無效');return}catch(e){alert(e.message);return home()}}
- if(validTravelId(incoming)&&(!standalone||resume))return openTrip(incoming,resume);
+ if(incoming.startsWith('invite=')){let id=incoming.slice(7);if(!validTravelId(id)){alert('邀請連結無效');return home()}try{let r=await syncInvite(id);if(r.status==='approved'&&!standalone)return openTrip(r.token);await home();if(r.status==='unregistered')showInviteRequest(id);else if(r.status==='missing')alert('邀請連結無效');return}catch(e){alert(e.message);return home()}}
+ if(validTravelId(incoming)&&!standalone)return openTrip(incoming);
  const seeds=incoming.startsWith('home=')?incoming.slice(5).split(','):validTravelId(incoming)?[incoming]:[];
  launchSeeds=[...new Set(seeds.filter(validTravelId))];launchFailures=[];
  const inviteSeeds=[...new Set(seeds.filter(x=>x.startsWith('i.')&&validTravelId(x.slice(2))).map(x=>x.slice(2)))];
